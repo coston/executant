@@ -31,7 +31,8 @@
     "eval:compare": "for f in evals/*.eval.yaml; do npm run eval -- --models claude/opus,claude/sonnet,claude/haiku,opencode/llama-qwen7b/qwen2.5-coder-7b,opencode/llama-qwen14b/qwen2.5-coder-14b,opencode/llama-llama8b/llama-3.1-8b --output-csv \"results/$(basename $f .eval.yaml).csv\" --history results/eval-history.jsonl \"$f\"; done && npm run eval:compare:report",
     "eval:compare:report": "tsx src/eval/report-gen.ts",
     "lint": "eslint src",
-    "knip": "knip"
+    "knip": "knip",
+    "gate": "npm run lint && npm test && npm run bundle"
   },
   "dependencies": {
     "@coston/design-tokens": "^0.9.2",
