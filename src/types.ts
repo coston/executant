@@ -124,10 +124,20 @@ export interface ForEachTask extends BaseTask {
    * Run up to this many iterations concurrently, in batches (batch N+1 starts
    * once batch N fully settles — not a streaming pool). Omitted or 1 keeps
    * the original strictly-sequential behavior unchanged. `--from-step`
-   * resuming into a concurrent forEach is not supported — the runner throws
-   * rather than silently resuming wrong.
+   * resuming into a concurrent forEach is not supported — the runner warns
+   * and reruns every iteration from the start.
    */
   concurrency?: number;
+  /**
+   * Shell command run after each round's inner steps succeed (`repeat` loops
+   * only). Exit 0 ends the loop early; the last round failing fails the step.
+   */
+  until?: string;
+  /**
+   * File that receives the round number, exit code and output tail of each
+   * failed `until` check. Written empty before round 1 so rounds can read it.
+   */
+  untilOutput?: string;
 }
 
 /**
@@ -730,6 +740,7 @@ export type RawStep = {
   forEach?: string[] | string;
   concurrency?: number;
   repeat?: number;
+  until?: string;
   context?: string[];
   steps?: RawStep[];
   timeout_seconds?: number;

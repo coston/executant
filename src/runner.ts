@@ -501,6 +501,14 @@ async function* runForEachSequential(
     return;
   }
 
+  if (
+    task.untilOutput &&
+    (startIteration === 1 || !existsSync(task.untilOutput))
+  ) {
+    mkdirSync(dirname(task.untilOutput), { recursive: true });
+    writeFileSync(task.untilOutput, "", "utf8");
+  }
+
   for (const [i, item] of items.entries()) {
     const iteration = i + 1;
     if (iteration < startIteration) continue; // silent skip
@@ -574,6 +582,56 @@ async function* runForEachSequential(
       index: -1,
       iteration,
       status: "complete",
+    };
+
+    if (task.until) {
+      const result = await runUntilCheck(task.until, workDir);
+      if (result.code === 0) {
+        yield {
+          type: "log",
+          level: "info",
+          text: `until passed after round ${iteration} of ${total}`,
+        };
+        return;
+      }
+      yield {
+        type: "log",
+        level: "info",
+        text: `until failed (exit ${result.code}), round ${iteration} of ${total}`,
+      };
+      const report = `round ${iteration} of ${total}: until check \`${task.until}\` exited ${result.code}\n${result.tail}\n`;
+      if (task.untilOutput) writeFileSync(task.untilOutput, report, "utf8");
+      if (iteration === total) {
+        throw new Error(
+          `Step "${task.name}": until check still failing after ${total} rounds (exit ${result.code}).\nCheck: ${task.until}\n${result.tail}`,
+        );
+      }
+    }
+  }
+}
+
+const UNTIL_TAIL_CHARS = 4000;
+
+/** Runs an `until` check in workDir; never throws, a non-zero exit is a result. */
+async function runUntilCheck(
+  command: string,
+  workDir: string,
+): Promise<{ code: number; tail: string }> {
+  const tailOf = (out: string, err: string) =>
+    `${out}${err}`.trim().slice(-UNTIL_TAIL_CHARS);
+  try {
+    const { stdout, stderr } = await execPromise(command, {
+      shell: "/bin/sh",
+      cwd: workDir,
+      timeout: 300_000,
+      env: { ...process.env, ...traceparentEnv() },
+    });
+    return { code: 0, tail: tailOf(stdout, stderr) };
+  } catch (err) {
+    const e = err as { code?: unknown; stdout?: string; stderr?: string };
+    return {
+      code: typeof e.code === "number" ? e.code : 1,
+      tail: tailOf(e.stdout ?? "", e.stderr ?? getErrorMessage(err)),
     };
   }
 }
@@ -789,6 +847,7 @@ function substituteItem(task: Task, item: string): Task {
         ...task,
         name: sub(task.name),
         forEach: Array.isArray(task.forEach) ? task.forEach : sub(task.forEach),
+        ...(task.until !== undefined && { until: sub(task.until) }),
         inner: task.inner.map((t) => substituteItem(t, item)),
       };
     case "workflow":

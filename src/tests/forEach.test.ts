@@ -6,7 +6,7 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadWorkflow } from "../load-workflow.js";
@@ -1800,5 +1800,161 @@ steps:
     assert.ok(outputs.some((t) => t.includes("ran a")));
     assert.ok(outputs.some((t) => t.includes("ran b")));
     assert.ok(outputs.some((t) => t.includes("ran c")));
+  });
+});
+
+// ----------------------------------------------------------------------------
+// repeat + until
+// ----------------------------------------------------------------------------
+
+describe("repeat until — loadWorkflow", () => {
+  const refusal = (body: string, expected: string) => {
+    const file = tmpYaml(`
+goal: test
+vars:
+  out: /tmp/until-out.txt
+steps:
+  - name: loop
+${body}
+`);
+    assert.throws(
+      () => loadWorkflow(file),
+      (err: Error) => {
+        assert.ok(err.message.includes('Step "loop"'), err.message);
+        assert.ok(err.message.includes(expected), err.message);
+        return true;
+      },
+    );
+  };
+
+  test("until without repeat is refused", () =>
+    refusal(
+      `    until: "true"\n    output: out\n    steps:\n      - name: a\n        command: echo a`,
+      'no "repeat"',
+    ));
+  test("until with forEach is refused", () =>
+    refusal(
+      `    forEach: [a]\n    until: "true"\n    output: out\n    steps:\n      - name: a\n        command: echo a`,
+      'no "repeat"',
+    ));
+  test("until with repeat and forEach is refused", () =>
+    refusal(
+      `    repeat: 2\n    forEach: [a]\n    until: "true"\n    output: out\n    steps:\n      - name: a\n        command: echo a`,
+      "repeat and forEach",
+    ));
+  test("until with concurrency above 1 is refused", () =>
+    refusal(
+      `    repeat: 2\n    concurrency: 2\n    until: "true"\n    output: out\n    steps:\n      - name: a\n        command: echo a`,
+      "concurrency",
+    ));
+  test("until without steps is refused", () =>
+    refusal(
+      `    repeat: 2\n    until: "true"\n    output: out\n    command: echo a`,
+      'no "steps"',
+    ));
+  test("until without output is refused", () =>
+    refusal(
+      `    repeat: 2\n    until: "true"\n    steps:\n      - name: a\n        command: echo a`,
+      'no "output"',
+    ));
+
+  test("valid until compiles with substituted check and resolved output", () => {
+    const file = tmpYaml(`
+goal: test
+vars:
+  out: /tmp/until-out.txt
+  target: ok
+steps:
+  - name: loop
+    repeat: 3
+    until: test -f {{target}}
+    output: out
+    steps:
+      - name: a
+        command: echo a
+`);
+    const task = loadWorkflow(file).tasks[0] as ForEachTask;
+    assert.equal(task.until, "test -f ok");
+    assert.equal(task.untilOutput, "/tmp/until-out.txt");
+  });
+});
+
+describe("repeat until — runner", () => {
+  const run = (dir: string, n: number, check: string, inner: string) =>
+    loadWorkflow(
+      tmpYaml(`
+goal: test
+vars:
+  fail: ${dir}/fail.txt
+steps:
+  - name: loop
+    repeat: ${n}
+    until: ${JSON.stringify(check)}
+    output: fail
+    steps:
+      - name: round
+        type: script
+        command: ${JSON.stringify(inner)}
+`),
+    );
+
+  const marks = (events: Event[]) =>
+    events
+      .filter((e): e is OutputTextEvent => e.type === "output:text")
+      .map((e) => e.text.trim())
+      .filter(Boolean);
+
+  test("stops after the first passing round", async () => {
+    const dir = tmpDir();
+    const wf = run(
+      dir,
+      5,
+      `test $(wc -l < ${dir}/rounds) -ge 2`,
+      `echo r >> ${dir}/rounds; echo ran-{{item}}`,
+    );
+    const events = await collectEvents(wf);
+    const ran = marks(events).filter((l) => l.startsWith("ran-"));
+    assert.deepEqual(ran, ["ran-1", "ran-2"]);
+    assert.ok(
+      events.some(
+        (e) => e.type === "log" && e.text === "until passed after round 2 of 5",
+      ),
+    );
+    assert.ok(!events.some((e) => e.type === "step:error"));
+  });
+
+  test("fails after the last round with the check output", async () => {
+    const dir = tmpDir();
+    const wf = run(dir, 3, "echo nope-output; exit 7", "echo ran-{{item}}");
+    const { events, error } = await collectEventsUntilError(wf);
+    assert.equal(marks(events).filter((l) => l.startsWith("ran-")).length, 3);
+    assert.ok(error);
+    assert.ok(error!.message.includes("exit 7"), error!.message);
+    assert.ok(error!.message.includes("nope-output"), error!.message);
+    assert.ok(error!.message.includes('Step "loop"'), error!.message);
+  });
+
+  test("round 2 reads round 1's failure; file is empty before round 1", async () => {
+    const dir = tmpDir();
+    const wf = run(
+      dir,
+      2,
+      "echo check-said-no; exit 1",
+      `echo "seen-{{item}}:$(cat ${dir}/fail.txt | tr '\\n' ' ')"`,
+    );
+    const { events } = await collectEventsUntilError(wf);
+    const seen = marks(events).filter((l) => l.startsWith("seen-"));
+    assert.equal(seen[0], "seen-1:");
+    assert.ok(seen[1].includes("round 1 of 2"), seen[1]);
+    assert.ok(seen[1].includes("exited 1"), seen[1]);
+    assert.ok(seen[1].includes("check-said-no"), seen[1]);
+  });
+
+  test("a failing inner step skips the check", async () => {
+    const dir = tmpDir();
+    const wf = run(dir, 3, `touch ${dir}/checked`, "exit 1");
+    const { error } = await collectEventsUntilError(wf);
+    assert.ok(error);
+    assert.ok(!existsSync(`${dir}/checked`));
   });
 });

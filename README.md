@@ -193,6 +193,24 @@ steps:
 
 `concurrency` buys speed, not lower token cost — each iteration still pays its own full context, so scope what each iteration reads independently of whether it runs concurrently. Don't reach for it when iterations share a mutable resource (the same working tree, a scratch file one iteration writes and another reads) or when a later step needs a view across every item to decide anything — those need coordination or a final aggregation step, not concurrency inside the loop. There's also no `--from-step` support into a specific iteration of a concurrent step — a resume target inside one re-runs every iteration from the start instead (with a warning), so design each iteration to detect and skip its own already-done work rather than relying on resume.
 
+Add `until:` to a `repeat` loop to end it as soon as a check passes. `repeat: N` is then the maximum number of rounds. After each round's `steps` succeed, the `until` command runs in the workflow's working directory; exit 0 stops the loop, and a non-zero exit writes the round number, exit code and tail of the check's output to the `output:` file so the next round can read why the last one failed. The file exists, empty, before round 1. If the last round's check still fails, the step fails with the check's output. `until` requires `repeat`, `steps` and `output`, and cannot be combined with `forEach` or `concurrency` above 1.
+
+```yaml
+vars:
+  failure: .claude/executant.local/last-failure.txt
+
+steps:
+  - name: fix until green
+    repeat: 5
+    until: npm test
+    output: failure
+    steps:
+      - name: fix failures
+        prompt: Make the tests pass. If the file above is non-empty, it says why the last round failed.
+        context: [failure]
+```
+
+
 Use `repeat: N` as shorthand when there is no meaningful list — just a count. `{{item}}` is the 1-based iteration number:
 
 ```yaml

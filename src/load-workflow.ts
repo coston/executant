@@ -47,6 +47,7 @@ export const RawStepSchema: z.ZodType<RawStep> = z.lazy(() =>
     forEach: z.union([z.array(z.string()), z.string()]).optional(),
     concurrency: z.number().int().positive().optional(),
     repeat: z.number().int().positive().optional(),
+    until: z.string().optional(),
     context: z.array(z.string()).optional(),
     steps: z.array(RawStepSchema).min(1).optional(),
     timeout_seconds: z.number().positive().optional(),
@@ -209,6 +210,7 @@ function convertStep(step: RawStep, vars: Record<string, string>): Task {
       `Step "${name}" sets "concurrency" but has no "forEach" or "repeat" to apply it to`,
     );
   }
+  validateUntil(step);
   if (step.repeat !== undefined || step.forEach !== undefined) {
     if (step.steps && (step.command || step.prompt || step.message)) {
       throw new Error(
@@ -252,6 +254,10 @@ function convertStep(step: RawStep, vars: Record<string, string>): Task {
       forEach: forEachValue,
       inner,
       ...(step.concurrency !== undefined && { concurrency: step.concurrency }),
+      ...(step.until !== undefined && {
+        until: substituteVars(step.until, vars, name, "until"),
+        untilOutput: resolveOutputFile(step.output!, vars, name),
+      }),
     } satisfies ForEachTask;
   }
 
@@ -260,6 +266,24 @@ function convertStep(step: RawStep, vars: Record<string, string>): Task {
   }
 
   return convertInnerStep(step, vars, name, continueOnError);
+}
+
+/** Rejects `until` on any step that is not a `repeat` + `steps` + `output` loop. */
+function validateUntil(step: RawStep): void {
+  if (step.until === undefined) return;
+  const refusal =
+    step.repeat === undefined
+      ? 'sets "until" but has no "repeat" (until only applies to repeat loops)'
+      : step.forEach !== undefined
+        ? 'cannot combine "until" with "forEach"'
+        : (step.concurrency ?? 1) > 1
+          ? 'cannot combine "until" with "concurrency" above 1'
+          : !step.steps
+            ? 'sets "until" but has no "steps"'
+            : !step.output
+              ? 'sets "until" but has no "output" (the file that carries each failed check to the next round)'
+              : undefined;
+  if (refusal) throw new Error(`Step "${step.name}" ${refusal}`);
 }
 
 function convertInnerStep(
