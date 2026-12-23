@@ -313,12 +313,6 @@ function* parseClaudeMessage(
   }
 }
 
-/**
- * Reads the result message's `usage` object. Missing or malformed usage
- * (older CLI versions, mocked test output) yields undefined rather than
- * throwing — token reporting is best-effort, never load-bearing for a step's
- * success.
- */
 function modelField(model: string | undefined): { model?: string } {
   return model === undefined ? {} : { model };
 }
@@ -338,6 +332,12 @@ export function reportedModel(raw: unknown): string | undefined {
   )?.[0];
 }
 
+/**
+ * Reads the result message's `usage` object. Missing or malformed usage
+ * (older CLI versions, mocked test output) yields undefined rather than
+ * throwing — token reporting is best-effort, never load-bearing for a step's
+ * success.
+ */
 function parseUsage(raw: unknown): TokenUsage | undefined {
   if (!isObject(raw)) return undefined;
   const num = (v: unknown) => (typeof v === "number" ? v : 0);

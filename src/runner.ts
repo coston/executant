@@ -1337,10 +1337,6 @@ export async function evaluateWithJudge(
 // Shared utilities
 // ============================================================================
 
-/**
- * Passes all events from gen through to the caller while also collecting
- * output:text lines into an array for post-step analysis (judge, healing).
- */
 /** Passes events through while recording the cost/usage ones into `sink`. */
 async function* tapBilling(
   gen: AsyncGenerator<Event>,
@@ -1378,6 +1374,10 @@ function summarizeBilling(
   return { usd, model };
 }
 
+/**
+ * Passes all events from gen through to the caller while also collecting
+ * output:text lines into an array for post-step analysis (judge, healing).
+ */
 async function* collectLines(
   gen: AsyncGenerator<Event>,
   lines: string[],
