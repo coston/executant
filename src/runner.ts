@@ -1198,7 +1198,7 @@ async function* runClaudeWithJudge(task: ClaudeTask): AsyncGenerator<Event> {
         judgeEvents.push(event);
       }
     };
-    const judgeProvider = process.env["EXECUTANT_JUDGE_PROVIDER"] ?? "claude";
+    const judgeProvider = resolveJudgeProvider();
     const judgeStart = Date.now();
     const judgeFields = () => {
       const billing = summarizeBilling(
