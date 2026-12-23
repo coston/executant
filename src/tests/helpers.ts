@@ -57,6 +57,11 @@ export async function collectEventsUntilError(
   return { events };
 }
 
+/** A mock response: plain text, or text plus extra fields for the `result` message. */
+type MockResponse =
+  | string
+  | { text: string; result: Record<string, unknown> };
+
 /**
  * Installs a sequenced mock claude binary into a temp dir prepended to PATH.
  * Each invocation reads/increments a shared counter and serves the
@@ -67,7 +72,7 @@ export async function collectEventsUntilError(
  * one invocation in the sequence fail the way a crashed CLI does.
  */
 export function installSequencedMock(
-  responses: string[],
+  responses: MockResponse[],
   opts?: { exitCodes?: Record<number, number> },
 ): {
   promptsDir: string;
@@ -87,14 +92,16 @@ export function installSequencedMock(
     writeFileSync(join(exitsDir, index), String(code), "utf8");
   }
 
-  for (const [i, text] of responses.entries()) {
+  for (const [i, response] of responses.entries()) {
+    const { text, result } =
+      typeof response === "string" ? { text: response, result: {} } : response;
     const ndjson =
       JSON.stringify({
         type: "assistant",
         message: { content: [{ type: "text", text }] },
       }) +
       "\n" +
-      JSON.stringify({ type: "result", total_cost_usd: 0.001 }) +
+      JSON.stringify({ type: "result", total_cost_usd: 0.001, ...result }) +
       "\n";
     writeFileSync(join(responsesDir, `${i}.ndjson`), ndjson, "utf8");
   }

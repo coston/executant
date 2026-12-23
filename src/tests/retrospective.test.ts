@@ -384,6 +384,9 @@ describe("describeQualityEvent", () => {
       describeQualityEvent({
         type: "step:judge",
         index: 0,
+        name: "s",
+        judgeProvider: "claude",
+        judgeDurationMs: 1,
         verdict: "fail",
         attempt: 2,
         maxAttempts: 5,
@@ -398,6 +401,9 @@ describe("describeQualityEvent", () => {
       describeQualityEvent({
         type: "step:judge",
         index: 0,
+        name: "s",
+        judgeProvider: "claude",
+        judgeDurationMs: 1,
         verdict: "pass",
         attempt: 1,
         maxAttempts: 5,

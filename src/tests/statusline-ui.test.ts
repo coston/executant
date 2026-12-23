@@ -207,6 +207,7 @@ describe("App status bar", () => {
         {
           type: "output:usage",
           index: 0,
+          name: "s",
           usage: {
             inputTokens: 6,
             outputTokens: 328,

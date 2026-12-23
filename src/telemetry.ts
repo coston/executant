@@ -469,6 +469,11 @@ function onJudge(
   s.step?.addEvent("judge", {
     verdict: event.verdict,
     attempt: event.attempt,
+    step: event.name,
+    ...(event.inner ? { inner: event.inner } : {}),
+    judge_provider: event.judgeProvider,
+    ...(event.stepModel ? { step_model: event.stepModel } : {}),
+    ...(event.judgeModel ? { judge_model: event.judgeModel } : {}),
     ...(event.feedback
       ? { feedback: truncate(event.feedback, MAX_FEEDBACK_CHARS) }
       : {}),

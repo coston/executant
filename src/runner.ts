@@ -41,6 +41,7 @@ import {
   runAgent,
   runAgentStructured,
   resolveJudgeProvider,
+  resolveAgentModel,
 } from "./tasks/agent.js";
 import {
   generateRetrospective,
@@ -239,7 +240,7 @@ export async function* runWorkflow(
             position = `${position ?? "iteration ?"} → child step ${event.innerIndex + 1}/${event.innerTotal} "${event.name}"`;
           if (event.type === "step:judge" || event.type === "step:healing")
             qualityHistory.push(describeQualityEvent(event));
-          yield { ...event, index: i };
+          yield attributeToStep({ ...event, index: i }, task.name);
         } else {
           yield event;
         }
@@ -550,7 +551,7 @@ async function* runForEachSequential(
           // index-patching), creating duplicate iteration numbers and
           // breaking key={record.iteration} in the UI.
           if (event.type !== "step:iteration" && event.type !== "step:inner") {
-            yield event;
+            yield withInner(event, innerTask.name);
           }
         }
       } catch (err) {
@@ -726,7 +727,7 @@ async function* runOneIteration(
           workDir,
         )) {
           if (event.type !== "step:iteration" && event.type !== "step:inner") {
-            yield event;
+            yield withInner(event, innerTask.name);
           }
         }
       } catch (err) {
@@ -992,7 +993,7 @@ async function* runNestedWorkflow(
         // re-attributed to the parent's row.
         // (step:interjection is synthesized directly by the TUI, not by
         // runWorkflow's own generator, so it never appears here.)
-        yield event;
+        yield withInner(event, event.type === "step:judge" ? event.name : "");
     }
   }
 }
@@ -1109,6 +1110,38 @@ async function* runCommandWithHealing(
   }
 }
 
+/** Prefix the judge's own calls carry in `name`. */
+const JUDGE_NAME_PREFIX = "judge:";
+
+/**
+ * Names an event after the top-level step it belongs to. A judge call keeps
+ * its `judge:` prefix so its cost and usage stay distinguishable from the
+ * step's own. Only step:judge/output:cost/output:usage carry a name.
+ */
+function attributeToStep(event: Event, stepName: string): Event {
+  switch (event.type) {
+    case "step:judge":
+      return { ...event, name: stepName };
+    case "output:cost":
+    case "output:usage":
+      return {
+        ...event,
+        name: event.name.startsWith(JUDGE_NAME_PREFIX)
+          ? `${JUDGE_NAME_PREFIX}${stepName}`
+          : stepName,
+      };
+    default:
+      return event;
+  }
+}
+
+/** Records the child step a judge verdict came from; an inner already set wins. */
+function withInner(event: Event, childName: string): Event {
+  return event.type === "step:judge" && event.inner === undefined && childName
+    ? { ...event, inner: childName }
+    : event;
+}
+
 // ============================================================================
 // LLM-as-judge: evaluate Claude output quality and retry on failure
 // ============================================================================
@@ -1140,8 +1173,16 @@ async function* runClaudeWithJudge(task: ClaudeTask): AsyncGenerator<Event> {
           })}`;
 
     const lines: string[] = [];
-    yield* collectLines(runAgent({ ...task, prompt }), lines);
+    const attemptBilling: Event[] = [];
+    yield* collectLines(
+      tapBilling(runAgent({ ...task, prompt }), attemptBilling),
+      lines,
+    );
     previousOutput = lines.join("\n");
+    const stepBilling = summarizeBilling(
+      attemptBilling,
+      resolveAgentModel(task),
+    );
 
     // Evaluate output quality.
     yield {
@@ -1149,7 +1190,6 @@ async function* runClaudeWithJudge(task: ClaudeTask): AsyncGenerator<Event> {
       level: "info",
       text: `[judge] Evaluating "${task.name}"…`,
     };
-    let verdict: { pass: boolean; feedback: string };
     // Grading is a real API call whose cost belongs to this step. It used to
     // vanish because a structured call returns a value instead of streaming.
     const judgeEvents: Event[] = [];
@@ -1158,6 +1198,27 @@ async function* runClaudeWithJudge(task: ClaudeTask): AsyncGenerator<Event> {
         judgeEvents.push(event);
       }
     };
+    const judgeProvider = process.env["EXECUTANT_JUDGE_PROVIDER"] ?? "claude";
+    const judgeStart = Date.now();
+    const judgeFields = () => {
+      const billing = summarizeBilling(
+        judgeEvents,
+        judgeProvider === "claude"
+          ? DEFAULT_MODEL
+          : resolveAgentModel({ model: undefined }),
+      );
+      return {
+        ...(billing.model !== undefined && { judgeModel: billing.model }),
+        judgeProvider,
+        ...(billing.usd !== undefined && { judgeUsd: billing.usd }),
+        judgeDurationMs: Date.now() - judgeStart,
+      };
+    };
+    const stepFields = {
+      ...(stepBilling.model !== undefined && { stepModel: stepBilling.model }),
+      ...(stepBilling.usd !== undefined && { stepUsd: stepBilling.usd }),
+    };
+    let verdict: { pass: boolean; feedback: string; reasoning?: string };
     try {
       verdict = await evaluateWithJudge(
         task.name,
@@ -1178,6 +1239,17 @@ async function* runClaudeWithJudge(task: ClaudeTask): AsyncGenerator<Event> {
       };
       // A judge that fell over still spent whatever it spent getting there.
       yield* judgeEvents;
+      // index: -1 here — runWorkflow patches it to the real step index
+      yield {
+        type: "step:judge",
+        index: -1,
+        name: task.name,
+        verdict: "ungraded",
+        attempt: attempt + 1,
+        maxAttempts: MAX_JUDGE_RETRIES,
+        ...stepFields,
+        ...judgeFields(),
+      };
       return;
     }
 
@@ -1187,10 +1259,14 @@ async function* runClaudeWithJudge(task: ClaudeTask): AsyncGenerator<Event> {
     yield {
       type: "step:judge",
       index: -1,
+      name: task.name,
       verdict: verdict.pass ? "pass" : "fail",
       attempt: attempt + 1,
       maxAttempts: MAX_JUDGE_RETRIES,
       ...(verdict.pass ? {} : { feedback: verdict.feedback }),
+      ...(verdict.reasoning ? { reasoning: verdict.reasoning } : {}),
+      ...stepFields,
+      ...judgeFields(),
     };
 
     if (verdict.pass) {
@@ -1233,12 +1309,12 @@ export async function evaluateWithJudge(
   stepInstructions: string,
   output: string,
   onEvent?: (event: Event) => void,
-): Promise<{ pass: boolean; feedback: string }> {
+): Promise<{ pass: boolean; feedback: string; reasoning?: string }> {
   const provider = resolveJudgeProvider();
   const result = await runAgentStructured(
     {
       type: "claude",
-      name: `judge:${stepName}`,
+      name: `${JUDGE_NAME_PREFIX}${stepName}`,
       prompt: buildJudgePrompt(stepName, stepInstructions, output),
       allowedTools: ["Read", "Grep", "Glob"],
       permissionMode: "default",
@@ -1250,7 +1326,11 @@ export async function evaluateWithJudge(
     JudgeOutputSchema,
     onEvent,
   );
-  return { pass: result.pass, feedback: result.feedback };
+  return {
+    pass: result.pass,
+    feedback: result.feedback,
+    ...(result.reasoning ? { reasoning: result.reasoning } : {}),
+  };
 }
 
 // ============================================================================
@@ -1261,6 +1341,43 @@ export async function evaluateWithJudge(
  * Passes all events from gen through to the caller while also collecting
  * output:text lines into an array for post-step analysis (judge, healing).
  */
+/** Passes events through while recording the cost/usage ones into `sink`. */
+async function* tapBilling(
+  gen: AsyncGenerator<Event>,
+  sink: Event[],
+): AsyncGenerator<Event> {
+  for await (const event of gen) {
+    if (event.type === "output:cost" || event.type === "output:usage") {
+      sink.push(event);
+    }
+    yield event;
+  }
+}
+
+/**
+ * Sums the reported cost and picks the model out of a call's billing events.
+ * A cost nobody reported stays undefined (never 0); the model falls back to
+ * the one the call was resolved to, and stays undefined when that is unknown.
+ */
+function summarizeBilling(
+  events: Event[],
+  resolvedModel: string | undefined,
+): { usd?: number; model?: string } {
+  const costs = events.flatMap((e) => (e.type === "output:cost" ? [e] : []));
+  const usd = costs.length
+    ? costs.reduce((sum, e) => sum + e.usd, 0)
+    : undefined;
+  const model =
+    events.flatMap((e) =>
+      e.type === "output:cost" || e.type === "output:usage"
+        ? e.model
+          ? [e.model]
+          : []
+        : [],
+    )[0] ?? resolvedModel;
+  return { usd, model };
+}
+
 async function* collectLines(
   gen: AsyncGenerator<Event>,
   lines: string[],
@@ -1338,7 +1455,10 @@ export function describeQualityEvent(
   event: StepJudgeEvent | StepHealingEvent,
 ): string {
   if (event.type === "step:judge") {
-    const verdict = event.verdict.toUpperCase();
+    const verdict =
+      event.verdict === "ungraded"
+        ? "UNGRADED (judge unavailable, attempt accepted)"
+        : event.verdict.toUpperCase();
     const feedback = event.feedback ? ` — ${event.feedback}` : "";
     return `judge attempt ${event.attempt}/${event.maxAttempts}: ${verdict}${feedback}`;
   }

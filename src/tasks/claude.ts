@@ -173,7 +173,7 @@ export async function* runClaude(task: ClaudeTask): AsyncGenerator<Event> {
       if (!line.trim()) continue;
       try {
         const msg = JSON.parse(line) as unknown;
-        yield* parseClaudeMessage(msg, parseState);
+        yield* parseClaudeMessage(msg, parseState, task.name);
       } catch {
         // Non-JSON lines (warnings, debug output) — pass through as text.
         const clean = stripAnsi(line);
@@ -219,6 +219,7 @@ interface ParseState {
 function* parseClaudeMessage(
   msg: unknown,
   state: ParseState = {},
+  stepName = "",
 ): Generator<Event> {
   if (!isObject(msg)) return;
 
@@ -257,15 +258,28 @@ function* parseClaudeMessage(
       }
     }
   } else if (msg["type"] === "result") {
+    const model = reportedModel(msg["modelUsage"]);
     const cost = msg["total_cost_usd"];
     if (typeof cost === "number") {
       // index: -1 here — runWorkflow patches it to the real step index
-      yield { type: "output:cost", index: -1, usd: cost };
+      yield {
+        type: "output:cost",
+        index: -1,
+        name: stepName,
+        ...modelField(model),
+        usd: cost,
+      };
     }
     const usage = parseUsage(msg["usage"]);
     if (usage) {
       // index: -1 here — runWorkflow patches it to the real step index
-      yield { type: "output:usage", index: -1, usage };
+      yield {
+        type: "output:usage",
+        index: -1,
+        name: stepName,
+        ...modelField(model),
+        usage,
+      };
     }
     if (msg["structured_output"] != null) {
       yield { type: "output:structured", data: msg["structured_output"] };
@@ -305,6 +319,25 @@ function* parseClaudeMessage(
  * throwing — token reporting is best-effort, never load-bearing for a step's
  * success.
  */
+function modelField(model: string | undefined): { model?: string } {
+  return model === undefined ? {} : { model };
+}
+
+/**
+ * The model that did the work: the key of the result message's `modelUsage`
+ * map with the highest `costUSD` (a step may also call a cheaper helper model).
+ * Exported for testing.
+ */
+export function reportedModel(raw: unknown): string | undefined {
+  if (!isObject(raw)) return undefined;
+  const cost = (v: unknown) =>
+    isObject(v) && typeof v["costUSD"] === "number" ? v["costUSD"] : 0;
+  return Object.entries(raw).reduce<[string, number] | undefined>(
+    (best, [id, v]) => (!best || cost(v) > best[1] ? [id, cost(v)] : best),
+    undefined,
+  )?.[0];
+}
+
 function parseUsage(raw: unknown): TokenUsage | undefined {
   if (!isObject(raw)) return undefined;
   const num = (v: unknown) => (typeof v === "number" ? v : 0);

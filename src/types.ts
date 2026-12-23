@@ -297,6 +297,10 @@ export interface OutputCostEvent {
    * runWorkflow patches this to the real step index before yielding downstream.
    */
   index: number;
+  /** Top-level step name (patched by runWorkflow); `judge:<name>` for the judge's own call. */
+  name: string;
+  /** Full model id the CLI reported (highest-cost entry of modelUsage); omitted when unknown. */
+  model?: string;
   usd: number;
 }
 
@@ -332,6 +336,10 @@ export interface OutputUsageEvent {
    * runWorkflow patches this to the real step index before yielding downstream.
    */
   index: number;
+  /** Top-level step name (patched by runWorkflow); `judge:<name>` for the judge's own call. */
+  name: string;
+  /** Full model id the CLI reported (highest-cost entry of modelUsage); omitted when unknown. */
+  model?: string;
   usage: TokenUsage;
 }
 
@@ -434,16 +442,38 @@ export interface StepHealingEvent {
   exitCode?: number;
 }
 
-/** Fired after each LLM-as-judge evaluation completes. index uses the -1 sentinel. */
+/**
+ * Fired after each LLM-as-judge evaluation completes (or fails to). index uses
+ * the -1 sentinel. Self-contained: a consumer never needs the events before it.
+ */
 export interface StepJudgeEvent {
   type: "step:judge";
   index: number;
-  verdict: "pass" | "fail";
+  /** Top-level step name, exactly as step:start reports it (patched by runWorkflow). */
+  name: string;
+  /** Child step name as written (`{{item}}` unsubstituted) when judged inside a loop or nested workflow. */
+  inner?: string;
+  /** "ungraded": the judge could not return a verdict and the attempt was accepted. */
+  verdict: "pass" | "fail" | "ungraded";
   /** 1-based. */
   attempt: number;
   maxAttempts: number;
   /** Present on fail. */
   feedback?: string;
+  /** The judge's reasoning, on a pass too, when it gave any. */
+  reasoning?: string;
+  /** Model that produced this attempt (reported, else the resolved one). */
+  stepModel?: string;
+  /** What this attempt cost, judge excluded; omitted when nobody reported it. */
+  stepUsd?: number;
+  /** Model that judged (reported, else the resolved one). */
+  judgeModel?: string;
+  /** Provider that judged. */
+  judgeProvider: string;
+  /** What the judge call cost, even when it failed; omitted when unknown. */
+  judgeUsd?: number;
+  /** Wall-clock time of the judge call. */
+  judgeDurationMs: number;
 }
 
 /**

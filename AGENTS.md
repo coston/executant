@@ -54,7 +54,7 @@ Executant is a TypeScript CLI tool (`src/`) that executes YAML-defined workflows
    - `src/report.ts` - Run report generated when a workflow finishes successfully; aggregates duration/cost/token totals and a per-step quality-history narrative (all free, pure). The efficiency suggestion — one Haiku call grounded in that narrative first, the task file second — is opt-in only: automatic via `EXECUTANT_REPORT_SUGGESTION=1`, or on demand via a TUI keypress (`src/ui/ReportPrompt.tsx`, `press 'a'`). Emitted as `workflow:report` immediately before `workflow:complete`
    - `src/logger.ts` - Subscribes to event stream; writes `.log` files to `.claude/executant.local/logs/`; exports the `Observer` interface shared with telemetry
    - `src/telemetry.ts` - Opt-in OpenTelemetry observer; exports traces + metrics via OTLP/HTTP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set
-   - `src/types.ts` - All shared types: `Task`, `Event` (including the structured `step:healing`/`step:judge` events and the indexed `output:cost` — all emitted with an `index: -1` sentinel that `runWorkflow` patches to the real step index), `Workflow`, `RawWorkflow`/`RawStep` (YAML schema), `InterjectChannel` class
+   - `src/types.ts` - All shared types: `Task`, `Event` (including the structured `step:healing`/`step:judge` events and the indexed, step-named `output:cost`/`output:usage` — all emitted with an `index: -1` sentinel that `runWorkflow` patches to the real step index), `Workflow`, `RawWorkflow`/`RawStep` (YAML schema), `InterjectChannel` class
 
 ### Module Architecture
 

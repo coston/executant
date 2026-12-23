@@ -20,6 +20,7 @@ import {
   trimForJudge,
   JUDGE_OUTPUT_BUDGET,
 } from "../runner.js";
+import { reportedModel } from "../tasks/claude.js";
 import type { ClaudeTask, Event, LogEvent, Workflow } from "../types.js";
 import {
   collectEvents,
@@ -97,7 +98,11 @@ describe("evaluateWithJudge", () => {
       '{"pass":true,"reasoning":"Output is complete and correct","feedback":""}',
     );
     const result = await evaluateWithJudge("my-step", "Do X", "Done X");
-    assert.deepEqual(result, { pass: true, feedback: "" });
+    assert.deepEqual(result, {
+      pass: true,
+      feedback: "",
+      reasoning: "Output is complete and correct",
+    });
   });
 
   test("FAIL verdict returns pass:false with feedback", async () => {
@@ -105,7 +110,11 @@ describe("evaluateWithJudge", () => {
       '{"pass":false,"reasoning":"Output is incomplete","feedback":"needs more detail"}',
     );
     const result = await evaluateWithJudge("my-step", "Do X", "Partial X");
-    assert.deepEqual(result, { pass: false, feedback: "needs more detail" });
+    assert.deepEqual(result, {
+      pass: false,
+      feedback: "needs more detail",
+      reasoning: "Output is incomplete",
+    });
   });
 
   test("JSON wrapped in code fences is still parsed correctly", async () => {
@@ -144,6 +153,7 @@ describe("evaluateWithJudge", () => {
     assert.deepEqual(result, {
       pass: false,
       feedback: "add a test for the error path",
+      reasoning: "Tests are missing",
     });
   });
 
@@ -476,5 +486,16 @@ describe("judge accounting and input size — integration", () => {
       judgePrompt.length < bloated.length,
       "judge prompt should be smaller than the raw output",
     );
+  });
+});
+
+describe("reportedModel", () => {
+  test("picks the highest-cost model, and nothing when none is reported", () => {
+    assert.equal(
+      reportedModel({ small: { costUSD: 0.001 }, big: { costUSD: 0.5 } }),
+      "big",
+    );
+    assert.equal(reportedModel(undefined), undefined);
+    assert.equal(reportedModel({}), undefined);
   });
 });

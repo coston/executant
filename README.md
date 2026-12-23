@@ -77,14 +77,14 @@ The child's steps run in order and nest under this one step in the parent's view
 
 A child module's required vars — the entries in its `vars:` block declared with no value (see [Variables at Runtime](#variables-at-runtime)) — are its interface: the vars it requires from whoever runs it. Because every reference is resolved before any step runs, a parent that forgets to pass one of the child's required vars fails fast at load time rather than deep into the run.
 
-Every referenced workflow, however deep the chain and however many local files or URLs it crosses, is fetched and validated **before execution starts** — a bad reference anywhere fails fast at load time, before any step runs or any API cost is spent. Relative references resolve against wherever the *referencing* workflow itself lives:
+Every referenced workflow, however deep the chain and however many local files or URLs it crosses, is fetched and validated **before execution starts** — a bad reference anywhere fails fast at load time, before any step runs or any API cost is spent. Relative references resolve against wherever the _referencing_ workflow itself lives:
 
 - A local workflow's relative reference resolves against its own directory.
 - A remote workflow's relative reference resolves against its own URL — never the local filesystem, even for a reference that looks like an absolute local path. This means a workflow fetched from GitHub can reference sibling files in the same repo by relative path and it works the same way whether you run it locally or straight from a URL.
 
 Point the `workflow:` reference straight at the module file — that keeps the wiring legible: you can see exactly what each step runs by reading the pipeline. When you need a different module, prefer a separate pipeline file that names it directly over parameterizing one file.
 
-For the cases where the *invoker* — not the pipeline author — must choose the module at run time (a CI job parameterized by `--var`, a matrix that would otherwise need many near-identical files), the `workflow:` reference is substituted like any other field, so it can be late-bound to a var:
+For the cases where the _invoker_ — not the pipeline author — must choose the module at run time (a CI job parameterized by `--var`, a matrix that would otherwise need many near-identical files), the `workflow:` reference is substituted like any other field, so it can be late-bound to a var:
 
 ```yaml
 vars:
@@ -210,7 +210,6 @@ steps:
         context: [failure]
 ```
 
-
 Use `repeat: N` as shorthand when there is no meaningful list — just a count. `{{item}}` is the 1-based iteration number:
 
 ```yaml
@@ -292,18 +291,18 @@ steps:
 
 ### Env vars reference
 
-| Variable                      | Description                                                                                         | Default               |
-| ----------------------------- | --------------------------------------------------------------------------------------------------- | --------------------- |
-| `EXECUTANT_PROVIDER`          | Agent backend: `claude` or `opencode`                                                               | `claude`              |
-| `EXECUTANT_MODEL`             | Model name. Claude: `sonnet`/`opus`. OpenCode: `llama-qwen7b/qwen2.5-coder-7b` etc.                 | per-provider default  |
-| `EXECUTANT_JUDGE_PROVIDER`    | Backend that grades [`llm_as_judge`](#quality-controls) steps. Its own knob, not `EXECUTANT_PROVIDER` | `claude`              |
-| `EXECUTANT_AGENT`             | OpenCode `--agent` name (ignored by Claude)                                                         | —                     |
-| `EXECUTANT_STATUSLINE`        | Set to `0` to hide the [context gauge](#statusline) (the test suite sets this)                      | enabled               |
-| `EXECUTANT_REPORT_SUGGESTION` | Set to `0` to skip the [run report](#run-report)'s efficiency-suggestion API call                   | enabled               |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | Enables [observability](#observability): exports traces + metrics to this OTLP/HTTP collector       | unset (telemetry off) |
-| `OTEL_SERVICE_NAME`           | `service.name` on exported telemetry                                                                | `executant`           |
-| `TRACEPARENT`                 | Set _by_ executant on every subprocess when telemetry is on — W3C trace context of the current step | —                     |
-| `MAX_STRUCTURED_OUTPUT_RETRIES` | Read _by_ the Claude CLI. Executant sets it to `2` on structured calls unless you set it yourself   | `2` (CLI default `5`) |
+| Variable                        | Description                                                                                           | Default               |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------- |
+| `EXECUTANT_PROVIDER`            | Agent backend: `claude` or `opencode`                                                                 | `claude`              |
+| `EXECUTANT_MODEL`               | Model name. Claude: `sonnet`/`opus`. OpenCode: `llama-qwen7b/qwen2.5-coder-7b` etc.                   | per-provider default  |
+| `EXECUTANT_JUDGE_PROVIDER`      | Backend that grades [`llm_as_judge`](#quality-controls) steps. Its own knob, not `EXECUTANT_PROVIDER` | `claude`              |
+| `EXECUTANT_AGENT`               | OpenCode `--agent` name (ignored by Claude)                                                           | —                     |
+| `EXECUTANT_STATUSLINE`          | Set to `0` to hide the [context gauge](#statusline) (the test suite sets this)                        | enabled               |
+| `EXECUTANT_REPORT_SUGGESTION`   | Set to `0` to skip the [run report](#run-report)'s efficiency-suggestion API call                     | enabled               |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`   | Enables [observability](#observability): exports traces + metrics to this OTLP/HTTP collector         | unset (telemetry off) |
+| `OTEL_SERVICE_NAME`             | `service.name` on exported telemetry                                                                  | `executant`           |
+| `TRACEPARENT`                   | Set _by_ executant on every subprocess when telemetry is on — W3C trace context of the current step   | —                     |
+| `MAX_STRUCTURED_OUTPUT_RETRIES` | Read _by_ the Claude CLI. Executant sets it to `2` on structured calls unless you set it yourself     | `2` (CLI default `5`) |
 
 Step-level `provider`, `model`, and `agent` fields take priority over env vars.
 
@@ -546,9 +545,9 @@ executant.run                  goal, task file, step count, total API cost
    └─ iteration N/M            per forEach / repeat iteration
 ```
 
-- **Span events** — every tool invocation, self-healing attempt (phase, attempt count, exit code), and judge verdict (pass/fail, feedback) is recorded on its step's span. Tool inputs and step output text are never recorded as span events, keeping spans lean. One caveat: a failed step's error message — which for prompt steps can quote the step's final output lines — is recorded on the span, truncated to 1,000 characters.
+- **Span events** — every tool invocation, self-healing attempt (phase, attempt count, exit code), and judge verdict (pass/fail/ungraded, feedback, step and judge models) is recorded on its step's span. Tool inputs and step output text are never recorded as span events, keeping spans lean. One caveat: a failed step's error message — which for prompt steps can quote the step's final output lines — is recorded on the span, truncated to 1,000 characters.
 - **Metrics** — `executant.step.duration` (histogram, ms), `executant.step.errors`, `executant.cost.usd` (by provider), `executant.healing.attempts`, and `executant.judge.verdicts`.
-- **Cost caveats** — cost comes from Claude's reported `total_cost_usd`, attributed per step. Judge-evaluation calls run through a structured side channel that drops cost events, and OpenCode reports no cost at all — so totals undercount when either is in play.
+- **Cost caveats** — cost comes from Claude's reported `total_cost_usd`, attributed per step. The judge's own cost is included (its `output:cost`/`output:usage` events are named `judge:<step>`), but OpenCode reports no cost at all — so totals undercount when it is in play.
 - **`TRACEPARENT` propagation** — every subprocess (claude, opencode, script-step bash, and `forEach` shell commands) inherits a `TRACEPARENT` env var pointing at the current step's span, so OTel-instrumented tools inside your scripts join the same trace.
 - **Flush on exit** — telemetry is flushed on every exit path: success, failure, cancellation, `q`, and SIGINT (exit 130). The shutdown flush and every in-flight OTLP request are capped at ~3 s, so an unreachable or unresponsive collector delays exit by a few seconds at most.
 - **Zero overhead when off** — when `OTEL_EXPORTER_OTLP_ENDPOINT` is unset, the OTel SDK is never even loaded.
@@ -557,19 +556,19 @@ executant.run                  goal, task file, step count, total API cost
 
 ## Examples
 
-| File                      | Demonstrates                                        |
-| ------------------------- | --------------------------------------------------- |
-| `hello-world.yaml`        | Simple prompt steps                                 |
-| `mixed-workflow.yaml`     | Script + prompt steps together                      |
-| `foreach-demo.yaml`       | Inline lists and shell command iteration            |
-| `nested-steps-demo.yaml`  | Multiple child steps per forEach / repeat iteration |
-| `vars-demo.yaml`          | Variable substitution                               |
-| `judge-demo.yaml`         | LLM-as-judge retry loop                             |
-| `logging-demo.yaml`       | Log steps, self-healing, judge                      |
-| `git-status-summary.yaml` | Real-world git workflow                             |
-| `repeat-demo.yaml`        | Running a step N times with `repeat`                |
-| `file-demo.yaml`          | File operations                                     |
-| `from-step-test.yaml`     | Using `--from-step` to resume mid-workflow          |
+| File                                                     | Demonstrates                                                |
+| -------------------------------------------------------- | ----------------------------------------------------------- |
+| `hello-world.yaml`                                       | Simple prompt steps                                         |
+| `mixed-workflow.yaml`                                    | Script + prompt steps together                              |
+| `foreach-demo.yaml`                                      | Inline lists and shell command iteration                    |
+| `nested-steps-demo.yaml`                                 | Multiple child steps per forEach / repeat iteration         |
+| `vars-demo.yaml`                                         | Variable substitution                                       |
+| `judge-demo.yaml`                                        | LLM-as-judge retry loop                                     |
+| `logging-demo.yaml`                                      | Log steps, self-healing, judge                              |
+| `git-status-summary.yaml`                                | Real-world git workflow                                     |
+| `repeat-demo.yaml`                                       | Running a step N times with `repeat`                        |
+| `file-demo.yaml`                                         | File operations                                             |
+| `from-step-test.yaml`                                    | Using `--from-step` to resume mid-workflow                  |
 | `workflow-step-parent.yaml` + `workflow-step-child.yaml` | Nested `workflow:` steps — stitching two taskfiles together |
 
 See the [`examples/`](examples/) directory.
@@ -591,7 +590,7 @@ executant --var KEY=VALUE wf.yaml              # override a workflow var at runt
 executant update                                # upgrade to latest version
 ```
 
-CI mode streams every runner event as one JSON object per line. The stream is additive: new event types (most recently `output:rate-limit`, the provider's usage-limit state — replace on each one, don't accumulate) and fields (a step `index` on `output:cost`) appear over time, so consumers should ignore event types and fields they don't recognise.
+CI mode streams every runner event as one JSON object per line. The stream is additive: new event types (most recently `output:rate-limit`, the provider's usage-limit state — replace on each one, don't accumulate) and fields (a step `index` on `output:cost`; `name`/`model` on `output:cost` and `output:usage`; `name`, `inner`, models, costs and an `ungraded` verdict on `step:judge`) appear over time, so consumers should ignore event types and fields they don't recognise. `step:judge` is self-contained: `name` is the top-level step as `step:start` reports it, `inner` the child step as written (`{{item}}` unsubstituted) inside a loop or nested workflow, `verdict` is `pass`, `fail` or `ungraded` (the judge could not answer and the attempt was accepted), and `stepModel`/`stepUsd`/`judgeModel`/`judgeProvider`/`judgeUsd`/`judgeDurationMs`/`reasoning` describe the attempt and its grading. A model is the key of the CLI's `modelUsage` with the highest cost, else the model the call resolved to; a cost nobody reported is omitted, never 0. The judge's own `output:cost`/`output:usage` are named `judge:<step>`.
 
 ### Exit codes
 

@@ -329,7 +329,12 @@ steps:
 
   test("output:cost leaves state unchanged", () => {
     const state = buildState();
-    const next = reducer(state, { type: "output:cost", index: 0, usd: 0.05 });
+    const next = reducer(state, {
+      type: "output:cost",
+      index: 0,
+      name: "s",
+      usd: 0.05,
+    });
     assert.deepEqual(next, state);
   });
 
@@ -338,6 +343,7 @@ steps:
     const next = reducer(state, {
       type: "output:usage",
       index: 0,
+      name: "s",
       usage: {
         inputTokens: 100,
         outputTokens: 20,

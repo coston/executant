@@ -468,6 +468,9 @@ describe("telemetry", { concurrency: 1 }, () => {
         {
           type: "step:judge",
           index: 0,
+          name: "s",
+          judgeProvider: "claude",
+          judgeDurationMs: 1,
           verdict: "fail",
           attempt: 1,
           maxAttempts: 5,
@@ -476,6 +479,9 @@ describe("telemetry", { concurrency: 1 }, () => {
         {
           type: "step:judge",
           index: 0,
+          name: "s",
+          judgeProvider: "claude",
+          judgeDurationMs: 1,
           verdict: "pass",
           attempt: 2,
           maxAttempts: 5,
@@ -546,11 +552,11 @@ describe("telemetry", { concurrency: 1 }, () => {
       observeAll(h.telemetry, [
         { type: "workflow:start", workflow: WORKFLOW },
         start(1, "step-b"), // claude step
-        { type: "output:cost", index: 1, usd: 0.001 },
-        { type: "output:cost", index: 1, usd: 0.002 },
+        { type: "output:cost", index: 1, name: "s", usd: 0.001 },
+        { type: "output:cost", index: 1, name: "s", usd: 0.002 },
         complete(1, "step-b"),
         start(0, "step-a"), // command step (healing cost arrives mid-step)
-        { type: "output:cost", index: 0, usd: 0.004 },
+        { type: "output:cost", index: 0, name: "s", usd: 0.004 },
         complete(0, "step-a"),
         { type: "workflow:complete", workflow: WORKFLOW, durationMs: 50 },
       ]);
@@ -664,12 +670,12 @@ describe("telemetry", { concurrency: 1 }, () => {
       observeAll(h.telemetry, [
         { type: "workflow:start", workflow: WORKFLOW },
         start(1, "step-b"),
-        { type: "output:cost", index: 1, usd: 0.002 },
+        { type: "output:cost", index: 1, name: "s", usd: 0.002 },
         complete(1, "step-b"),
         start(0, "step-a"),
         // Healing cost lands mid-step; then the run dies (fatal error/SIGINT)
         // before step:complete or workflow:complete ever fire.
-        { type: "output:cost", index: 0, usd: 0.003 },
+        { type: "output:cost", index: 0, name: "s", usd: 0.003 },
       ]);
       await h.telemetry.shutdown();
 
